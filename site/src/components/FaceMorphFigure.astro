@@ -108,9 +108,9 @@ if (!html) throw new Error(`FaceMorphFigure: no figure "${f}"`);
 
   /* cutover */
   const cut=DATA.cutoverV2;
-  (()=>{const after=cut.filter(r=>r[0]>=Math.floor(SWITCH/36e5)*36e5),same=cut.filter(r=>after.some(a=>[1,2,3].some(d=>a[0]-d*864e5===r[0])));
+  (()=>{const after=cut.filter(r=>r[0]>=Math.floor(SWITCH/36e5)*36e5),same=cut.filter(r=>r[0]<SWITCH);
    const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:0;
-   $('#stats-cutover').innerHTML=`<div class="stat"><b>${fmt(Math.round(avg(same.map(r=>r[1]))))}</b><span>API faces an hour, same hours the 3 days before</span></div><div class="stat"><b>${fmt(Math.round(avg(after.map(r=>r[1]))))}</b><span>API faces an hour since the switch</span></div><div class="stat"><b>${fmt(after.reduce((s,r)=>s+r[2],0))}</b><span>visits to the new facemorph.me so far</span></div><div class="stat"><b>${fmt(after.reduce((s,r)=>s+r[3],0))}</b><span>faces finished on visitors' devices so far</span></div>`;})();
+   $('#stats-cutover').innerHTML=`<div class="stat"><b>${fmt(Math.round(avg(same.map(r=>r[1]))))}</b><span>API faces an hour, in the days before the switch</span></div><div class="stat"><b>${fmt(Math.round(avg(after.map(r=>r[1]))))}</b><span>API faces an hour since the switch</span></div><div class="stat"><b>${fmt(after.reduce((s,r)=>s+r[2],0))}</b><span>visits to the new facemorph.me so far</span></div><div class="stat"><b>${fmt(after.reduce((s,r)=>s+r[3],0))}</b><span>faces finished on visitors' devices so far</span></div>`;})();
   function drawCut(){timeChart($('#cutover'),{rows:cut,H:260,log:LOG.cut,series:[{i:1,c:'--s1'},{i:2,c:'--s3'},{i:3,c:'--s2'}],mark:SWITCH,markLabel:'switch, 3:11 pm',
    ticks:(a,b)=>{const out=[];for(let t=a;t<=b;t+=36e5)if(Number(melb(t,{hour:'numeric',hour12:false}))===0)out.push({t,label:melb(t,{weekday:'short',day:'numeric'})});return out;},
    tipfmt:r=>`<b>${melb(r[0],{weekday:'short',day:'numeric',month:'short',hour:'numeric'})}</b><br><span style="color:var(--s1)">■</span> API faces: ${fmt(r[1])}<br><span style="color:var(--s3)">■</span> facemorph.me visits: ${fmt(r[2])}<br><span style="color:var(--s2)">■</span> faces on devices: ${fmt(r[3])}${r[5]==null?'':`<br><span style="color:var(--s4)">■</span> GA people on facemorph.me: ${fmt(r[5])} (usual ${fmt(r[6])})`}`});}
@@ -231,9 +231,10 @@ if (!html) throw new Error(`FaceMorphFigure: no figure "${f}"`);
     s.v.forEach((v,i)=>{const c=el('circle',{cx:X(i),cy:Y(v),r:5,fill:`var(${s.c})`,stroke:'var(--surface)','stroke-width':2},svg);c.addEventListener('pointermove',e=>showTip(e,`<b>${s.label}</b><br>${P[i]==='50'?'median':P[i]+'th percentile'}: ${v<1?Math.round(v*1000)+' ms':v+' s'}`));c.addEventListener('pointerleave',hideTip);});
     if(!narrow){const last=s.v[s.v.length-1];txt(svg,W-R+8,Y(last)+4,s.short,{'font-size':11.5,fill:'var(--ink2)'});}});
    $('#ladder-legend').innerHTML=S.map(s=>`<span><i style="background:var(${s.c})"${s.dash?' class="dash"':''}></i>${s.label}</span>`).join('');}
-  function drawPeople(){const rows=DATA.peopleGA.map(r=>[day(r[0]),r[1],r[2],r[3],r[0]>='2026-12-01'?null:r[4]]);
+  const LASTDAY=DATA.peopleGA[DATA.peopleGA.length-1][0];
+  function drawPeople(){const rows=DATA.peopleGA.map(r=>[day(r[0]),r[1],r[2],r[3],r[0]>=LASTDAY?null:r[4]]);
    timeChart($('#people'),{rows,H:260,series:[{i:1,c:'--s1'},{i:2,c:'--s4'},{i:3,c:'--s2'},{i:4,c:'--s3'}],mark:SWITCH,markLabel:'switch',ticks:weekTicks,
-    tipfmt:r=>`<b>${melb(r[0],{weekday:'short',day:'numeric',month:'short'})}</b><br><span style="color:var(--s1)">■</span> Old site people: ${r[1]==null?'–':fmt(r[1])}<br><span style="color:var(--s4)">■</span> Old site sessions: ${r[2]==null?'–':fmt(r[2])}<br><span style="color:var(--s2)">■</span> New app visits: ${r[3]==null?'–':fmt(r[3])}<br><span style="color:var(--s3)">■</span> GA people on facemorph.me: ${r[4]==null?'–':fmt(r[4])}${r[0]>=day('2026-12-01')?'<br><i>partial day</i>':''}`});}
+    tipfmt:r=>`<b>${melb(r[0],{weekday:'short',day:'numeric',month:'short'})}</b><br><span style="color:var(--s1)">■</span> Old site people: ${r[1]==null?'–':fmt(r[1])}<br><span style="color:var(--s4)">■</span> Old site sessions: ${r[2]==null?'–':fmt(r[2])}<br><span style="color:var(--s2)">■</span> New app visits: ${r[3]==null?'–':fmt(r[3])}<br><span style="color:var(--s3)">■</span> GA people on facemorph.me: ${r[4]==null?'–':fmt(r[4])}${r[0]>=day(LASTDAY)?'<br><i>partial day</i>':''}`});}
   function drawGaWeekly(){const rows=DATA.gaWeekly.map(r=>[day(r[0]),r[1],r[2],r[3],r[4]]);
    timeChart($('#gaweekly'),{rows,H:260,series:[{i:1,c:'--s4'},{i:2,c:'--s3'}],mark:SWITCH,markLabel:'switch',ticks:yearTicks,
     tipfmt:r=>`<b>Week of ${melb(r[0],{day:'numeric',month:'short',year:'numeric'})}</b><br><span style="color:var(--s4)">■</span> People: ${fmt(r[1])}<br><span style="color:var(--s3)">■</span> Sessions: ${fmt(r[2])}<br>Page views: ${fmt(r[3])}<br>API faces: ${fmt(r[4])}`});}
@@ -267,7 +268,7 @@ if (!html) throw new Error(`FaceMorphFigure: no figure "${f}"`);
    $('#ga-table tbody').innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')+`<tr><td colspan="3" style="color:var(--muted)">* Not comparable: the new app sends exactly one page view per load, and the names page inside it doesn't count as another.</td></tr>`;})();
   drawSessions();drawMatched();drawLadder();drawPeople();drawGaWeekly();drawGaHour();drawFunnel();
   /* ---------- optimisations table ---------- */
-  $('#opt-table tbody').innerHTML=DATA.optimisations.map((o,i)=>`<tr><td>${i+1}</td><td>${o[0]}</td><td>${o[1]}</td></tr>`).join('');
+  const optBody=$('#opt-table tbody');if(optBody)optBody.innerHTML=DATA.optimisations.map((o,i)=>`<tr><td>${i+1}</td><td>${o[0]}</td><td>${o[1]}</td></tr>`).join('');
 
   }
 </script>

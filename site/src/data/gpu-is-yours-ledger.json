@@ -1,0 +1,391 @@
+[
+ {
+  "s": "win",
+  "title": "Use the browser's own SHA-256 (in Firefox)",
+  "where": "Firefox, eris",
+  "before": 3672,
+  "after": 213,
+  "unit": "ms",
+  "what": "verify 160 MiB of model",
+  "note": "Every byte of the model gets hashed so we know it's the one we shipped. We were doing it in hand-rolled JavaScript. The browser has a native one. 17× for calling a function that was sitting there the whole time.",
+  "ref": "eris-it5-opfs-shard-cache-xbrowser"
+ },
+ {
+  "s": "win",
+  "title": "Stop zipping the face",
+  "where": "Chrome, RTX 2080 Super",
+  "before": 213.9,
+  "after": 32.3,
+  "unit": "ms",
+  "what": "store the first face",
+  "note": "The GPU drew the face in about 150 ms, then we spent 214 ms compressing it into a PNG. Store it uncompressed instead. The file's 41% bigger and I genuinely do not care.",
+  "ref": "eris-it1-png-stored-deflate"
+ },
+ {
+  "s": "win",
+  "title": "S24 Ultra: WebGL to a bounded WebGPU kernel",
+  "where": "Galaxy S24 Ultra",
+  "before": 13000,
+  "after": 616,
+  "unit": "ms",
+  "what": "one face",
+  "note": "Phone GPUs got the edges of the image wrong with the stock kernels, so the app fell back to WebGL and took 13 seconds. A kernel with bounded zero padding fixed the edges. Same phone, same pixels, 21×.",
+  "ref": "mobile-boundary-bounded-phone"
+ },
+ {
+  "s": "win",
+  "title": "Show the face without making a PNG first",
+  "where": "Chrome, CI",
+  "before": 65.3,
+  "after": 5.0,
+  "unit": "ms",
+  "what": "put a face on screen",
+  "note": "We were encoding a PNG just to decode it again to draw it. Hand the raw pixels to the canvas instead. 13×.",
+  "ref": "rgba-v1-20261010-ci-display"
+ },
+ {
+  "s": "win",
+  "title": "Use the browser's own SHA-256 (in Chrome)",
+  "where": "Chrome, eris",
+  "before": 924,
+  "after": 112,
+  "unit": "ms",
+  "what": "hash a chunk of model",
+  "note": "Same fix as Firefox, measured on its own: our JavaScript hasher did 162 MB/s, crypto.subtle did eight times that. We were also hashing every byte twice.",
+  "ref": "eris-it2-sha256-js-vs-subtle"
+ },
+ {
+  "s": "win",
+  "title": "Feed the video encoder raw pixels",
+  "where": "Chrome, CI",
+  "before": 1316,
+  "after": 186,
+  "unit": "ms",
+  "what": "encode a 2 s video",
+  "note": "Every frame went pixels to PNG to pixels to H.264. Skip the PNG round trip. 7× on the codec step (and see the coin flips for what that did to a whole video).",
+  "ref": "rgba-v1-20261010-ci-video"
+ },
+ {
+  "s": "win",
+  "title": "Photo alignment, rebuilt",
+  "where": "Firefox",
+  "before": 9658,
+  "after": 2170,
+  "unit": "ms",
+  "what": "align a photo, warm",
+  "note": "O3, SIMD, WebAssembly exceptions, a hand-written parser for the landmark model and precomputed Gaussian indices. Same landmarks to the pixel. 3.2× in Chrome and Safari's engine, 3.1× on the P30 Pro.",
+  "ref": "fast-align-v1-browsers"
+ },
+ {
+  "s": "win",
+  "title": "Ask iOS for a GPU before downloading the GPU engine",
+  "where": "iPhone Simulator",
+  "before": 330,
+  "after": 150,
+  "unit": "MiB",
+  "what": "a cold first visit downloads",
+  "note": "Safari on iOS has navigator.gpu, then hands you nothing when you ask for an actual GPU. We were downloading the whole 212 MiB WebGPU bundle before finding that out.",
+  "ref": "ios-sim-shell-gpu-waste"
+ },
+ {
+  "s": "win",
+  "title": "Keep the GPU busy (frame pipelining)",
+  "where": "Chrome, RTX 2080 Super",
+  "before": 129.8,
+  "after": 69.7,
+  "unit": "ms",
+  "what": "per morph frame",
+  "note": "62 ms of GPU work, then 55 ms of the CPU packing pixels while the GPU sat on smoko. Start the next frame before tidying up the last one. Not one pixel changed.",
+  "ref": "eris-it3-morph-pipeline-product"
+ },
+ {
+  "s": "win",
+  "title": "Warm model load from verified file shards",
+  "where": "Chrome, eris",
+  "before": 1430,
+  "after": 640,
+  "unit": "ms",
+  "what": "load a stored model",
+  "note": "Every warm load was re-proving the model was the model, in JavaScript, after reading it twice. Split it into files in the origin private file system that the browser hashes natively on every read.",
+  "ref": "eris-it5-opfs-shard-cache-warm-load"
+ },
+ {
+  "s": "win",
+  "title": "Write StyleGAN2 straight in WebGPU shaders",
+  "where": "Chrome, RTX 2080 Super",
+  "before": 69.5,
+  "after": 40.1,
+  "unit": "ms",
+  "what": "per morph frame",
+  "note": "The agents dropped ONNX Runtime on desktop and wrote the model as tiled matrix-multiply convolutions with the style modulation fused into the kernel. As a bonus the download shrank from 212 MB to 124.",
+  "ref": "eris-it4-direct-product"
+ },
+ {
+  "s": "win",
+  "title": "Graph surgery on the ONNX model",
+  "where": "Mac M1 Pro, Chrome",
+  "before": 584,
+  "after": 415,
+  "unit": "ms",
+  "what": "one face",
+  "note": "Fold the zero padding into the convolutions, delete slices that did nothing, and turn every stride-2 transposed convolution into four little 2×2 convolutions plus a pixel shuffle. Same faces.",
+  "ref": "classic rounds, September"
+ },
+ {
+  "s": "win",
+  "title": "8-bit pixels on the GPU, plus one cursed XOR",
+  "where": "Chrome, RTX 2080 Super",
+  "before": 103.5,
+  "after": 75.6,
+  "unit": "ms",
+  "what": "one warm face",
+  "note": "Convert to 8-bit colour in a shader so we read back 4 MB a frame instead of 12. The first version was off by one on 7 to 15 values a frame, because the GPU fused a multiply and an add and rounded exact integers the other way. The fix is XORing with a zero the compiler can't see is zero. The gate caught it; I'd never have looked.",
+  "ref": "eris-it5-gpu-rgba8"
+ },
+ {
+  "s": "win",
+  "title": "CPU first on Mali phone GPUs",
+  "where": "Huawei P30 Pro",
+  "before": 22000,
+  "after": 17000,
+  "unit": "ms",
+  "what": "one warm face",
+  "note": "The P30 Pro's GPU is slower than its own CPU for this model. So on that class of GPU the app doesn't use it. The fastest kernel is the one you don't run.",
+  "ref": "ve6a-mali-cpu-first-v1"
+ },
+ {
+  "s": "win",
+  "title": "Download the next chunk while hashing this one",
+  "where": "eris, real network",
+  "before": 6665,
+  "after": 5438,
+  "unit": "ms",
+  "what": "fetch and verify 191 MiB",
+  "note": "Read four 16 MiB chunks ahead so the network and the hashing overlap instead of taking turns.",
+  "ref": "eris-it2-acquire-readahead"
+ },
+ {
+  "s": "win",
+  "title": "Reuse the file you already made",
+  "where": "Chrome, CI",
+  "before": 100.7,
+  "after": 66.5,
+  "unit": "ms",
+  "what": "save the same face again",
+  "note": "Small, but all six paired runs agreed: if you've already prepared the file, hand over the same bytes.",
+  "ref": "direct-rgba-e0-bce-ui-repeat-download"
+ },
+ {
+  "s": "miss",
+  "title": "FP16, half precision faces",
+  "where": "Mac M1 Pro",
+  "stat": "up to 161 levels of RGB error",
+  "note": "Much faster. Wrong faces. The gate allows one level. Rejected every time it came back.",
+  "ref": "classic rounds, September"
+ },
+ {
+  "s": "miss",
+  "title": "FP16 photo encoder",
+  "where": "Mac M1 Pro, WebAssembly",
+  "before": 5607.7,
+  "after": 5679.3,
+  "unit": "ms",
+  "what": "encode a photo",
+  "note": "Half the bytes, somehow slower overall, slower to start and bigger in memory, and the answers 17 to 48 times outside tolerance. A rare double fail.",
+  "ref": "e4e-fp16-v1"
+ },
+ {
+  "s": "miss",
+  "title": "The desktop shader engine on a Mali phone",
+  "where": "Huawei P30 Pro",
+  "before": 22000,
+  "after": 38500,
+  "unit": "ms",
+  "what": "one warm face",
+  "note": "1.7× faster on desktop, 1.7× slower here. Desktop only now.",
+  "ref": "ve6a-direct-engine-arm-phone-v1"
+ },
+ {
+  "s": "miss",
+  "title": "Smaller PNGs with a filter pass",
+  "where": "Chrome, RTX 2080 Super",
+  "before": 213.9,
+  "after": 371.3,
+  "unit": "ms",
+  "what": "store the first face",
+  "note": "29% smaller files for 157 ms more waiting on the critical path. No.",
+  "ref": "eris-it1-png-sub-filter"
+ },
+ {
+  "s": "miss",
+  "title": "WebP for the first save",
+  "where": "Chrome, CI",
+  "before": 55.4,
+  "after": 113.2,
+  "unit": "ms",
+  "what": "encode the file",
+  "note": "The file is 33 times smaller, but it's twice as slow to encode. Kept as a size trade-off for downloads, never as a speed-up.",
+  "ref": "rgba-v1-20261010-ci-webp"
+ },
+ {
+  "s": "miss",
+  "title": "ONNX Runtime's new native WebGPU backend",
+  "where": "Chrome, RTX 2080 Super",
+  "before": 69.9,
+  "after": 74.5,
+  "unit": "ms",
+  "what": "per morph frame",
+  "note": "The shiny new one: 6.6% slower, 26% bigger download, 10% more memory.",
+  "ref": "ort1311-native-ep-webgpu-paired-v1"
+ },
+ {
+  "s": "miss",
+  "title": "Realtime mode for the video encoder",
+  "where": "Chrome, CI",
+  "before": 153.4,
+  "after": 158.2,
+  "unit": "ms",
+  "what": "encode a 2 s video",
+  "note": "It says realtime. It was slower.",
+  "ref": "rgba-v1-20261010-ci-realtime"
+ },
+ {
+  "s": "miss",
+  "title": "Relax IndexedDB durability",
+  "where": "Chrome, RTX 2080 Super",
+  "before": 33.8,
+  "after": 29.3,
+  "unit": "ms",
+  "what": "save a face to storage",
+  "note": "The theory was that waiting for a durable save was the slow bit. The whole save was 30 ms of a 388 ms face. Saved 4.5 ms and risked your faces. Refuted.",
+  "ref": "eris-it1-idb-durability-relaxed"
+ },
+ {
+  "s": "miss",
+  "title": "Batching faces together",
+  "where": "Chrome and native",
+  "stat": "no gain",
+  "note": "Batch of 4 was slower in the browser, and even native PyTorch only gains about 2% past one.",
+  "ref": "eris-it3b-native-cuda-same-gpu"
+ },
+ {
+  "s": "flip",
+  "title": "A 7× codec win, inside a whole CPU video",
+  "where": "Chrome, CI CPU",
+  "before": 113043,
+  "after": 113404,
+  "unit": "ms",
+  "what": "make a 32-frame video on a CPU",
+  "note": "The codec step got 7× faster and the whole video got 0.3 s slower out of 113. On a CPU the codec was never the slow bit. This is why component wins don't count until the product is measured.",
+  "ref": "direct-rgba-e0-bce-ui-video32"
+ },
+ {
+  "s": "flip",
+  "title": "Same change, a whole new face on a CPU",
+  "where": "Chrome, CI CPU",
+  "before": 5180,
+  "after": 5124,
+  "unit": "ms",
+  "what": "one new face",
+  "note": "25 ms faster on a five-second face. Real, maybe, but inside the noise. Inconclusive.",
+  "ref": "direct-rgba-e0-bce-ui-new-face-face-1"
+ },
+ {
+  "s": "flip",
+  "title": "Fused modulation in native PyTorch",
+  "where": "Mac M1 Pro, native",
+  "note": "Looked faster in one session and slower in another. The machine's load drifted between runs, so it doesn't count either way.",
+  "ref": "native-portable-v1-cpu",
+  "stat": "744 → 701 ms, then 634 → 709 ms"
+ },
+ {
+  "s": "flip",
+  "title": "One WebP encode for storage",
+  "where": "Chrome, eris",
+  "before": 177.8,
+  "after": 125,
+  "unit": "ms",
+  "what": "save a face",
+  "note": "Looked 30% faster. The machine had a load of 19 from other work at the time, so it's logged as unqualified and nobody's allowed to quote it. Except me, here, to make this point.",
+  "ref": "compressed-session-encoding-20261011"
+ },
+ {
+  "s": "flip",
+  "title": "The one-second-per-frame ghost",
+  "where": "headless Chrome, eris",
+  "before": 9,
+  "after": 1009,
+  "unit": "ms",
+  "what": "per derived frame, after about 19 images",
+  "note": "Found while testing something else: from roughly the 19th image in a fresh profile, a step that took 9 ms suddenly took a flat second. Probably a headless Chrome throttle. Written down, not fixed by guessing.",
+  "ref": "eris-it3-cold-derivative-stall"
+ },
+ {
+  "s": "flip",
+  "title": "CPU vs WebGL on an iPhone",
+  "where": "iPhone Simulator",
+  "before": 7085,
+  "after": 1462,
+  "unit": "ms",
+  "what": "one face",
+  "note": "The CPU was 4.8× faster than WebGL in the simulator, the same reversal as Android. But separate runs aren't a paired result, so it stays a proposal until a real iPhone settles it.",
+  "ref": "ios-sim-webgl-vs-cpu"
+ },
+ {
+  "s": "blocked",
+  "title": "Skip the second whole-file hash",
+  "where": "eris, real network",
+  "before": 5438,
+  "after": 4391,
+  "unit": "ms",
+  "what": "fetch and verify 191 MiB",
+  "note": "Another 19% off a cold download, for free. It's waiting on me, because it moves where integrity gets checked, and that's a decision, not an optimisation.",
+  "ref": "eris-it2-acquire-no-whole-hash"
+ },
+ {
+  "s": "blocked",
+  "title": "Time the GPU on a local server",
+  "where": "Chrome, RTX 2080 Super",
+  "stat": "no face at all",
+  "note": "The exact build that works from next.facemorph.me failed on the same GPU when served locally. So local servers aren't trusted for GPU timing; it has to be a real Cloudflare preview.",
+  "ref": "eris-it2-local-artifact-webgpu"
+ },
+ {
+  "s": "blocked",
+  "title": "Upgrade ONNX Runtime's CPU build",
+  "where": "CI, Chrome",
+  "stat": "too noisy to measure",
+  "note": "Correct on all 31 references, but the machine was too noisy and the load guard refused to call it. No conclusion beats a wrong one.",
+  "ref": "ort130-serial-cpu-tempcpu-v1-noise"
+ },
+ {
+  "s": "ruler",
+  "title": "Native PyTorch on the same GPU",
+  "where": "RTX 2080 Super, CUDA",
+  "before": 69.7,
+  "after": 30.9,
+  "unit": "ms",
+  "what": "per morph frame, browser vs native",
+  "note": "The row that ruined an agent's victory lap. The browser had just beaten the old API, and native on the same card was still 2.3× faster. Everything after this was chasing that line.",
+  "ref": "eris-it3b-native-cuda-same-gpu"
+ },
+ {
+  "s": "ruler",
+  "title": "The old server, per image",
+  "where": "GTX 1080, triton",
+  "stat": "56.8 ms of GPU per face",
+  "note": "Flat for four years. The number every browser engine had to beat on a better card.",
+  "ref": "triton-live-generation-per-image"
+ },
+ {
+  "s": "ruler",
+  "title": "Does a warm browser already beat the server?",
+  "where": "Chrome, eris vs the live API",
+  "before": 530,
+  "after": 388,
+  "unit": "ms",
+  "what": "a warm face, server vs browser",
+  "note": "Yes, just, on a desktop GPU. Different systems and networks, so it's a measurement, not a speed-up. And the browser's cold first face was 9 to 44 seconds against zero.",
+  "ref": "eris-it1-product-vs-server"
+ }
+]

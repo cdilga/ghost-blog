@@ -192,7 +192,7 @@ import runs from '../../data/my-runs.json';   // site/src/data/my-runs.json: [[0
 You can also use values from it in the text: `I did {runs.length} runs.`
 
 The other components (`BeadsGraph`, `BeadsForce`, `HouseAirflow`, `HouseAirflow3D`, `JetExplorer`, `DualChart`,
-`ParetoChart`, `FaceMorphFigure`) are built for particular posts; each one documents its props in a comment at the top of its file in
+`ParetoChart`, `FaceMorphFigure`, `LedgerExplorer`) are built for particular posts; each one documents its props in a comment at the top of its file in
 `site/src/components/`, and [planning-with-beads.mdx](site/src/content/blog/planning-with-beads.mdx) and
 [choosing-a-quiet-fan-with-physics.mdx](site/src/content/blog/choosing-a-quiet-fan-with-physics.mdx) show them in
 use.
