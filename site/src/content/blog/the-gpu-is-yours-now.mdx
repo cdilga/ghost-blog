@@ -1,0 +1,267 @@
+---
+title: "The GPU Is Yours Now"
+description: "Seven years of facemorph.me ran on one GPU in a cupboard. Then a loop of AI agents got the same StyleGAN2 model running in your browser at about 1.2× native PyTorch, and we switched the whole site over. How the model moved to your device, and the autoresearch primitives that made it fast without fooling us."
+date: 2026-12-04
+tags: [facemorph, agents, autoresearch, webgpu]
+image: /img/the-gpu-is-yours-now/p30-lab.jpg
+draft: false
+---
+import FM from '../../components/FaceMorphFigure.astro';
+
+Back in 2019 a slightly sleep-deprived team of students won a hackathon by turning checksums into faces. Down the bottom of [the post I wrote about it](/blog/checkface/), in the FAQ, someone asked if running the models was expensive. I said:
+
+> Per image, it's not expensive to run - however due to the startup time of GPU instances and ongoing cost of running a GPU the cost over time is relatively expensive.
+
+That one aged. Seven years and a lot of faces later, at 3:11 pm on 30 November 2026, [facemorph.me](https://facemorph.me) stopped running on my GPU.
+
+It runs on yours.
+
+This is the story of how the model moved from a server in my house into your browser tab, how a loop of AI agents made that fast enough to ship, and the handful of rules that loop runs on, because those rules are the part I'd reuse on anything.
+
+## Seven years in a cupboard
+
+Checkface became an API, the API became facemorph.me, and for most of its life the whole thing was one box at home called triton with a GTX 1080 in it. Type a name, a number, anything, and triton drew you a face. Drag between two and it rendered a morph video. Upload a photo and it encoded you into the face space, which is equal parts impressive and deeply uncanny.
+
+I only started keeping proper metrics in October 2022, so this undercounts. But since then:
+
+<FM f="stats-history" />
+
+<FM f="longterm" />
+
+The peak was 23 June 2023, when someone (or something) asked for 173,032 faces in a day. A GTX 1080 does about 56 ms of GPU work per face. It coped. Mostly.
+
+Faces are requests, though, not people. Google Analytics has been on the site since April 2023, and it counts visitors. That line tells a quieter story: facemorph.me peaked in May 2023 at about 5,700 people a week and has been sliding since. A typical week in 2023 was 3,600 people. In 2026 it's about 1,150. Still a thousand-odd people a week typing their name into a face generator, which I'll take.
+
+<FM f="gaweekly" />
+
+The thing is, a GPU in a cupboard is a single point of failure that also heats the cupboard. Every face cost me a bit of power and a bit of worry, and when triton had a bad day so did everyone embedding faces on their sites. I'd been wanting to retire the API for a while. The question was whether anyone would notice if the faces came from somewhere else.
+
+## Remote to local
+
+The plan: take the exact same StyleGAN2 model, full 1024 × 1024, full FP32, and run it in the browser. No server. Your phone or laptop downloads the model once, keeps it, and draws every face itself.
+
+That one sentence hides most of the work. Moving the model from my house to your device meant replacing every job the server did:
+
+- **Getting the model to you.** The face model is a one-off download, about 124 MB for the desktop GPU engine. It sits in your browser's own storage for that site (the origin private file system, where it's verified on every read), and moving it there took a warm load from 1.4 s to 0.64 s. The photo encoder is about a gigabyte, so the app asks before fetching it.
+- **Picking an engine per device.** WebGPU where the device has it, WebAssembly on the CPU where it doesn't. On desktop GPUs that's a hand-written WGSL engine; on some phone GPUs the CPU is genuinely faster, so the app goes CPU first there. The app picks a route from what the device can actually do, not from a benchmark table.
+- **Morphs and photos.** Morph frames, the playable video and photo alignment all moved into the page too. The old server rendered a morph as 25 separate frame requests plus a video; now your device does all of it.
+- **Not breaking anyone.** The old API kept answering for a week after the switch, with a Sunset header on every response and a notice in the docs, so sites embedding it had time to move.
+
+And which bit of your device actually draws the faces? The app tries WebGPU first and falls back to the CPU. In its first fortnight on next.facemorph.me there was a WebGL path too. It drew nine faces, the last on 12 October, and then it was gone. Since then it's been a two-horse race. On computers the split swings around week to week, but since the switch about four in five faces have come off a GPU. On phones there just aren't many faces yet, which is its own story further down.
+
+<FM f="backend" />
+
+<FM f="backshare" />
+
+One rule never moved: **no cheating**. No lower resolution, no half precision, no "close enough" faces. Every candidate had to reproduce 31 fixed reference faces to within one level of RGB before anyone was allowed to look at its timing. That rule killed FP16 early (up to 161 levels of error, gorgeous speedup, wrong faces) and it saved us from ourselves more than once.
+
+The first honest number, on 13 September on my M1 Pro: **0.52 seconds per face** in Chrome. Native PyTorch on the same Mac did it in 0.23. So the browser started 2.3× behind native, which is honestly better than I expected and also not good enough.
+
+## Letting the robots do science
+
+I didn't hand-tune WGSL kernels at 2 am. Well. Not mostly. Most of the speed came from an autoresearch loop, run by AI agents against real hardware: my desktop (eris, an RTX 2080 Super), my Mac, my Galaxy S24 Ultra and a Huawei P30 Pro from the drawer.
+
+It started from [Karpathy's autoresearch](https://github.com/karpathy/autoresearch). His version points an agent at one training script, gives it a fixed five-minute budget and one number to beat (validation bits per byte), and has it log every attempt to a `results.tsv` as keep, discard or crash. The bones carried over. The difference is that I wasn't training anything: I was chasing latency across browsers, GPUs and phones, where there is no single number, the noise is enormous and the easiest thing to measure is usually the wrong thing. So the protocol grew some rules. Everything is public in the repo's [autoresearch folder](https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch), and these are the primitives that did the work.
+
+<FM f="loop" />
+
+### 1. A correctness gate before any timing
+
+Before a candidate gets timed it has to reproduce the frozen references: [max RGB difference 1, sampled raw float 0.002, photo encoder latent 0.0001](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/program.md#one-experiment). Tolerances never widen quietly; changing the quality policy is its own decision, made by me, not a side effect of a fast kernel. This is the gate that rejected FP16 every single time it came back with a new disguise.
+
+### 2. One falsifiable hypothesis
+
+Every experiment starts as a written entry from the [round template](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/rounds/templates/round.md): the mechanism, its control, the checks it needs, a budget, a stop condition, and the observation that would prove it wrong. One change at a time. If you can't say what would refute it, it isn't an experiment yet.
+
+### 3. Lanes, journeys and finish lines
+
+Browser CPU, browser GPU, native CPU and native GPU are separate lanes, and a result in one never counts in another. Before anyone touches a kernel they pick a journey (first face on an empty browser, a warm face, a morph to a playable video) and a cache state, and the finish line is fixed: a decoded, drawn face, not "the shader returned". Different devices, workloads or finish lines are never a paired speedup. It sounds pedantic. It's the rule that stops an agent timing a cached video replay against a fresh render and calling it a win.
+
+### 4. Paired timing on a leased, quiet machine
+
+Timing runs take a lease on the machine through a small [bounded runner](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/run.py), so two agents never time on the same GPU at once, and every command has a budget (600 s by default, never more than an hour). Then: control against control first, to measure the machine's own noise; a discarded warmup; control and candidate in alternating A B B A pairs, at least three of them; and a fresh confirmation run before anything is called a gain. The runner records a successful exit as `not_evaluated`. A command finishing is not evidence of anything.
+
+### 5. An append-only ledger
+
+Every evaluated outcome is one row in [results.tsv](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/results.tsv), eleven columns: lane, device, workload, source hashes, control and candidate timings, the correctness gates applied, status, evidence and the hypothesis. The [record standards](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/records.md) are strict and [CI enforces them](https://github.com/facemorph-me/facemorph.me/blob/main/scripts/check-research-ledger.mjs): rows are only ever appended, a correction is a new row citing the old one, and earlier bytes never change. Here's where I deliberately part ways with the original: Karpathy's log writes a crash as 0.000000. In a latency ledger a zero looks like the fastest result ever recorded, so ours never does that. A crash is a crash, a missing sample is missing, and a noisy minimum is not a win.
+
+### 6. Keep, integrated and deployed are three different facts
+
+A `keep` in the ledger means the candidate won on the bench. It doesn't mean the product has it. The [maintained drivers](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/drivers/README.md) measure exact built artifacts by digest, and a speed claim only transfers to the product once the deployed bytes are verified. We learnt this one the hard way on the S24, below.
+
+### 7. A bench the agents can't fool
+
+Agents that benchmark their own work will happily fool themselves. Not maliciously, they just measure whatever is easiest to measure. So they got a [device lab](https://github.com/facemorph-me/facemorph.me/blob/main/tools/device-lab/README.md) that's hard to fool: real browsers, real taps, a real phone. That's the lab phone up at the top, a P30 Pro with a cracked screen. The green bands are the display, not the model, and the face is a real warm-face run, typed by the lab as `Lab0warm`.
+
+There are six cells: CPU and WebGPU each, in Chrome and Firefox on eris and in Chrome on the P30 Pro. Each journey has a [time budget measured on the hardware](https://github.com/facemorph-me/facemorph.me/blob/main/tools/device-lab/journeys.json), and going over it is a failure, not a warning. Taps on the phone are real OS input at the button's visible position, after checking that the thing under the finger is actually the button. Every lab page sets Global Privacy Control, so the lab never counts as a visitor. A lease stops two agents grabbing the phone at once. Hosted CI adds an iOS Simulator and an Android emulator on a best-effort basis.
+
+### 8. Memory, and a person at the gate
+
+There's no unattended scheduler. An agent session drives the loop: it starts by reading earlier feedback from past sessions, the ledger tail and the newest round log, and inspects any interrupted run before resuming. Opportunities get raised to me rather than built on the spot, and anything that changes quality, costs money or touches production is my call. The agents do the science; I decide what ships.
+
+### What the ledger says
+
+Back up at the loop diagram, the bar beside it is the ledger so far. My favourite number there is the 42. Over half of everything the robots tried was *inconclusive*: the change might have helped, but not by more than the noise. A human (me) would have squinted at a lucky run and shipped it. The loop doesn't let you.
+
+And the most useful experiment didn't make anything faster at all. On 8 October one of the agents was busy declaring victory because the browser now beat the old API. Then it ran native PyTorch on the same GPU as a baseline and found the browser was still 2.3× slower. That one row changed the whole question from "is it good enough" to "how close to native can a browser tab get".
+
+The loop isn't finished either. The [next version](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/loop-v3-proposal.md) is about closing the gap between a ledger `keep` and the bytes people actually run, and about learning from real iPhones, which you can only measure by shipping a candidate, trying it on the device and falling back if it fails. The [history before October](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/history/performance-through-2026-10-09/README.md) has every early round if you want the full archaeology.
+
+## The flagship: a browser tab vs PyTorch
+
+Same machine, same RTX 2080 Super, same 26-frame morph at 1024 px. On one side Chrome running our code. On the other, native PyTorch with NVIDIA's fused CUDA ops, which is about as fast as this model goes on this card.
+
+<FM f="platforms" />
+
+129.8 ms per frame down to **37.1**, in five iterations over two days. Native PyTorch with fused ops does 30.7 to 31.1. That's a browser tab at about **1.2× native**, roughly 83% of its throughput. It's also faster than the PyTorch settings I was shipping in the self-host package (44.5 ms), and faster than the GTX 1080 that had been serving the API for years (about 56 ms of GPU time per face).
+
+I'm not going to claim it beat native. The two sides measure slightly different endpoints and nobody compared their pixels against each other, only against the references. But a browser tab within a fifth of hand-fused CUDA? I laughed out loud.
+
+The big step was the agents giving up on ONNX Runtime for desktop entirely and writing a [direct WGSL engine](https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch/candidates/wgsl-conv-v1): tiled matrix-multiply convolutions with the StyleGAN modulation fused straight into the kernel. That alone took 69.5 to 40.1 ms, and as a bonus shrank the desktop download from 212 MB to 124 MB.
+
+## Phones
+
+This is the bit I'm actually proudest of, because the first runs on my S24 Ultra were properly bad. The first deployed build fell back to WebGL and took about **13 seconds per face**. You could make a cup of tea. Flip through the other tabs above for the S24, the P30 Pro and the Mac.
+
+The S24 story has a twist. The robots found a WebGPU kernel that fixed some ugly errors at the image edges on phone GPUs (bounded zero padding, if you care) and got it to 686 ms. Then I tested the live site on my phone and it was still slow, because the bench-winning kernel had never actually been shipped. Winning the benchmark and shipping the winner turned out to be two different jobs, which is exactly why primitive 6 exists. It's in now: **616 ms per face** on the same phone that started at 13 seconds. About 21×.
+
+The P30 Pro taught the opposite lesson. Its Mali GPU is slower than its own CPU for this model (warm face 22 s on WebGPU, 17 s on the CPU), and the fancy desktop engine was even worse there (39 s). So [on that class of GPU](https://github.com/facemorph-me/facemorph.me/blob/main/autoresearch/rounds/2026-10-30-phone-gpu-class/README.md) the app now goes CPU first. Sometimes the fastest kernel is the one you don't run.
+
+### The devices coming in
+
+Benchmarks are one thing. Here's what real visitors' devices reported, from the opt-in diagnostics while the new app was in testing:
+
+<FM f="field" />
+
+A median desktop with WebGPU draws a face in **50 ms**. An Android phone with WebGPU, 738 ms. Now that facemorph.me itself is on the new app, the real numbers are coming in properly and I'll update this.
+
+## The first visit
+
+Here's the catch with doing it in the browser: your device has to download the model first. On eris the first face on an empty browser went from somewhere between 9 and 44 seconds (7 October) to **6.7 s median** by 30 October, including typing, the consent prompt and the download. Every visit after that downloads nothing at all.
+
+Photos are the heavy one. On the P30 Pro the gigabyte encoder download alone takes about nine minutes. On eris, under a minute. The photo alignment step got 2.6 to 4.5× faster across Chrome, Firefox and Safari's engine with the same landmarks to the pixel.
+
+## What didn't work
+
+For balance, a short list of things that were confidently going to help and didn't:
+
+- **FP16 and mixed precision.** Much faster. Wrong faces. Rejected by the gate every time.
+- **Batching.** Batch of 4 was slower in the browser; even native only gains about 2%.
+- **ONNX Runtime's new native WebGPU backend** (1.31.1): 6.6% slower, 26% bigger download.
+- **The desktop engine on phone GPUs**: about 1.7× slower on Mali.
+- **Relaxing IndexedDB durability**: saved 4.5 ms. Not worth the risk.
+- **WebP for the first face**: slower to encode than the face took to draw.
+- **Graph capture**: no measurable effect.
+
+<FM f="opt" />
+
+## Apples to apples
+
+After the switch I opened Grafana expecting the new line to pick up where the old one left off. It didn't. The old API had been doing about 25,000 calls a day and the new app was counting a few dozen faces. Panic, briefly.
+
+We were counting different things. The old site asked the API for a face on every keystroke (typing 389 asked for 3, 38 and 389), every morph was 25 separate frame requests plus a video, and other people's sites embedded the API directly. A visit to the old site was something like 80 API calls. The new app counts a face when you ask for one and it appears.
+
+| Old API, a normal day | Calls a day | An hour after the switch |
+|---|---|---|
+| Faces `/api/face` | ~10,000 | ~30 (other people's sites) |
+| Morph frames `/api/morphframe` | 5,000–32,000 | 0 |
+| Morph videos `/api/mp4` | ~700 | 0 |
+| Photos `/api/encodeimage` | ~900 | 0 |
+
+Visits themselves check out. In the first hours on the new app Cloudflare's own browser analytics counted 45 visits and our counters counted 44. What was genuinely missing was the why: failed jobs had no reason attached, nobody could see how many people said no to the model download, and photo runs were only counted for people who'd turned on debug reporting. All of that is now in our own counters, which the agents can read and test. Google Analytics can't be checked by anyone but me, so it's being replaced.
+
+### Speed, like for like
+
+Speed is where it gets interesting, because the spread is wild. The old server was one GTX 1080 for everyone: 57 ms of GPU per face, flat for four years. Its variance came from queueing. The new app's variance comes from your device.
+
+<FM f="latency" />
+
+A warm face on a desktop GPU now takes 0.18 s at the median, which is what the old server took before the visitor's network even started. And the network was not small: Cloudflare's leg to the box in Melbourne alone took 1.1 s at the median. A warm face in the browser has no network at all.
+
+On the CPU it's a different story. A laptop CPU takes about 6 s per face and an iPhone about 3. Same model, same pixels, thirty times apart depending on what you're holding. That spread is the real cost of giving the GPU back, and it's why the app picks a route per device rather than trusting a benchmark.
+
+Photos are the exception, and I'm not going to pretend otherwise. On the old server, turning a photo into a face was one request: align it, run the e4e encoder on a GPU that already had everything in memory, 0.87 s at the median. In the browser it's a gigabyte of encoder to download first (under a minute on my desktop, nine minutes on the P30 Pro), then alignment (about 2 s warm) and the encoder itself, around 12 s for a first photo on eris. That's 15 to 50 times slower warm and over 100 times on a first visit. It's the one job where a big GPU in a cupboard genuinely wins, and the reason the app asks before downloading it.
+
+## Cutover day
+
+At 3:11 pm on 30 November facemorph.me switched over. The old site called the API for every face, so this is what that looks like from the API's side:
+
+<FM f="cutover" />
+
+From hundreds of API faces an hour to a couple of dozen, in one DNS change. The faces didn't stop. They just stopped coming from my house.
+
+The API keeps answering until **Saturday 5 December 2026**, so anyone embedding it has a week to move. After that the API hosts answer from Cloudflare with a "switched off" notice, triton goes dark, and I'll add the final cliff to this chart.
+
+## What actually happened
+
+I asked the agents not to look for anything in particular: just dig through every log we had, before and after, and tell me what's there. The old API's web server log (37 days of it), the old Prometheus counters, the new app's own counters, Cloudflare's browser analytics and, once I'd sorted out access, Google Analytics. No IP addresses kept, only counts. Here's the story it tells.
+
+### The people
+
+<FM f="stats-people" />
+
+Most visits were a quick look: a couple of faces, ten seconds, gone. 54% were on phones, 39% from the US, then the UK, Germany and Canada. A third of sessions turned a photo into a face, which I honestly didn't expect. And then there's the long tail, which went properly wild: one person made 37,633 requests, one session drew 1,679 faces, another encoded 684 photos, and the longest sat there for six hours. The top 10% of people made 90% of everything.
+
+<FM f="sessions" />
+
+### Did anyone notice?
+
+On a chart of API requests, switch day looks like a cliff. Counted by people it isn't: 190 people used the old site before 3:11 pm and the new app had 65 visits after it, about 255 for the day, against a normal 217 to 269.
+
+Those are two different rulers, though: the API's log for the old site, the app's own counters for the new one. Google Analytics is the one thing that measured both sides the same way, so I waited for the overnight numbers. In the twelve hours from 4 pm to 4 am after the switch, facemorph.me had 128 sessions. The same twelve hours on each of the 28 days before had a median of 152, anywhere from 107 to 215. About 16% under a typical night, and well inside the normal range. No cliff.
+
+<FM f="gahour" />
+
+<FM f="people" />
+
+Arrivals held up. In the four and a bit hours after the switch, the new facemorph.me had 54 visits (Cloudflare's own count says 50). The same hours on the 34 days before saw a median of 40 sessions on the old site.
+
+<FM f="matched" />
+
+### What Google Analytics says
+
+GA can also say whether the people arriving are the same kind of people. They are. Here's the new app's first night against the old site's last four weeks:
+
+<FM f="ga-table" />
+
+Same mix of phones, same Google searches, same share of first-timers, and a touch more engaged. That last one comes with a caveat I owe you. The new app only loads GA once the page has gone idle, and skips it entirely for anyone sending Do Not Track, Global Privacy Control or Save-Data, so the very quickest bounces are missing from the new side. Against its own counters, GA saw about 72% of the new app's page loads. Against the old access log it saw about 76% of the old site's sessions. Close enough to compare. Not close enough to brag about the engagement bump.
+
+And the long tail is alive and well. Between 11 pm and 4 am a couple of desktop visitors drew about 2,500 faces between them. On the old site that's 2,500 requests to the box in my cupboard. Now it's their GPU's problem.
+
+### What most people waited
+
+This is the one I really wanted, and it's more complicated than "faster" or "slower". The old server was quick at its own job: a computed face took 0.23 s at the median, and the first face of most visits came straight from its disk cache in 8 ms. That's before the network, which added about a second for anyone outside Australia. The new app has no network once the model is in, so a face on a desktop GPU is a fifth of a second. But on a phone's CPU it's 12 seconds, and the first visit has the download on top.
+
+<FM f="ladder" />
+
+Put the old audience on the new app and the median person waits about 3 seconds instead of a quarter of one, and the unlucky tenth waits 45 seconds. That's the honest trade: a desktop with a decent GPU got better, everything with a phone CPU got worse.
+
+### Downloaded, or already there
+
+The whole idea leans on the download happening once. Your browser keeps storage per site, so at 3:11 pm nobody had anything stored for facemorph.me, and every device that has made a face since has fetched the model at least once. So the question is how often it comes back out of storage instead of over the network.
+
+<FM f="stats-cache" />
+
+<FM f="cache" />
+
+The 19 devices that never waited on the network still downloaded: they said yes to the download prompt (47 devices finished it) before their first face started. And that 67% isn't mostly people coming back. Only 3 of the 52 devices came back for a second visit with a face in the first day and a half, so most of the loads from storage are the same visit: the load right after the download finishes, a reload, or the face model coming back after a photo's encoder needed the memory. On the old site 5% of people came back on another day, so the honest expectation is that most devices will pay for the download once and never get the free second visit. The app now counts this directly, so I'll update it once repeat visitors have had time to turn up.
+
+### The phones
+
+And here's the part that matters most. In the first five hours on facemorph.me every completed face (11 of them) was on a desktop. Overnight, with a bigger sample, phones started getting there, but barely. By GA's count, of 53 desktop visitors 18 started a face and 14 got one. Of 57 phone visitors, 14 started a face and 2 got one. The app's own counters agree: since the switch phones have finished 29 faces and given up on or failed 82, while desktops finished 2,873. On the old site a face was on screen before you'd touched anything, and 40% of phone visitors went on to make a morph video.
+
+<FM f="funnel" />
+
+Our hosted iPhone and Android simulators get there (42 s and 63 s for a first face), so it works, it's just slow enough that real people leave, and real iPhones have never been measured end to end. That's the next thing the loop is pointed at, and why the site now records why a job stopped and (outside Europe, for the next two weeks) sends debug reports by default. Phone results after the fixes will go here.
+
+## Run your own
+
+If you were using the API for something, the self-host package is the same API and the original UI in Docker. On a machine with a decent NVIDIA GPU it's the old facemorph.me in a box. It also runs on CPU, slowly. The details are on [the retirement page](https://facemorph.me/retirement/), and all of the new app, including the [autoresearch ledger](https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch), is on [GitHub](https://github.com/facemorph-me/facemorph.me).
+
+And if you just want faces: go to [facemorph.me](https://facemorph.me). The first one takes a moment. The rest are basically free, and the GPU drawing them is yours.
+
+**Ship the model, not the server.**
+
+---
+
+*Numbers come from the project's autoresearch ledger, device-lab runs, opt-in diagnostics, triton's Prometheus and Loki logs, the app's own anonymous counters and Google Analytics, up to 1 December 2026 unless a chart says otherwise. Where a number is a single run or an estimate, the deep-dive panels say so.*
