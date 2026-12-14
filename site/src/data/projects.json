@@ -2,6 +2,24 @@
   "_about": "The /projects page. Only public, live projects belong here. `media` says where the card image comes from; `npm run projects` (scripts/project-media.mjs) fetches it into public/projects/<slug>.jpg (+ .mp4 for a video). og: the site's og:video, else og:image. shot: a screenshot of `shot.url` (default `url`). file: an image already in public/.",
   "games": [
     {
+      "slug": "six-and-out",
+      "name": "Six and Out",
+      "url": "https://sixandout.dilger.dev",
+      "blurb": "Backyard cricket for Christmas afternoon. One yard on the TV and every phone a pad: one bats, one bowls, everyone else fields, the dog steals the ball, and over the fence is six and out.",
+      "builds": { "url": "https://sixandout-index.dilger.dev", "label": "Every build" },
+      "alt": "Six and Out footage: a backyard cricket game seen from above on a summer afternoon, a ball sailing over the back fence",
+      "media": { "type": "og" }
+    },
+    {
+      "slug": "deck-the-tree",
+      "name": "Deck the Tree",
+      "url": "https://deckthetree.dilger.dev",
+      "blurb": "A cosy co-op Christmas game. Everyone hops round one big tree as a little Aussie animal, swapping baubles and matching three to light it up before the carol ends. Then the star goes on top.",
+      "builds": { "url": "https://deckthetree-index.dilger.dev", "label": "Every build" },
+      "alt": "Deck the Tree footage: a glowing Christmas tree covered in baubles, little Australian animals in Santa hats decorating it together",
+      "media": { "type": "og" }
+    },
+    {
       "slug": "jammers",
       "name": "Joystick Jammers",
       "url": "https://jammers.dilger.dev",
