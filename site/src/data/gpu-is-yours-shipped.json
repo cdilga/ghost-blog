@@ -1,0 +1,170 @@
+[
+  {
+    "date": "13 Sep",
+    "title": "Graph surgery on the ONNX model",
+    "innovation": "Fold the zero padding into the convolutions, delete slices that did nothing, and rewrite every stride-2 transposed convolution as four 2×2 convolutions plus a pixel shuffle. Same coefficients, same FP32, faces bit-identical.",
+    "where": "Chrome, Mac M1 Pro",
+    "what": "one face",
+    "before": 584, "after": 415, "unit": "ms",
+    "ledger": [],
+    "ledgerNote": "before the ledger",
+    "code": [
+      { "label": "report", "url": "https://github.com/facemorph-me/facemorph.me-classic/blob/027ab14ef24c/experiment/onnx/throughput_report.py" }
+    ]
+  },
+  {
+    "date": "18 Sep",
+    "title": "A phone-safe WebGPU kernel",
+    "innovation": "Explicit bounded zero padding in the convolution kernel, so phone GPUs stop drawing garbage at the image edges. That let phones use WebGPU at all instead of falling back to WebGL (about 13 s a face on the S24).",
+    "where": "Galaxy S24 Ultra",
+    "what": "one face, vs the best route before it (CPU)",
+    "before": 2582, "after": 686, "unit": "ms",
+    "ledger": [10],
+    "code": [
+      { "label": "364c2d4", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/364c2d4eaeba" }
+    ]
+  },
+  {
+    "date": "21 Sep",
+    "title": "Ask for a GPU before downloading the GPU engine",
+    "innovation": "iOS Safari has navigator.gpu but hands back no adapter. Probe for a real adapter first, then pick which model bundle to download.",
+    "where": "iPhone Simulator",
+    "what": "downloaded on a cold first visit",
+    "before": 330, "after": 150, "unit": "MiB",
+    "ledger": [22],
+    "code": [
+      { "label": "2c52582", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/2c5258297305" }
+    ]
+  },
+  {
+    "date": "7 Oct",
+    "title": "Stop compressing the PNG",
+    "innovation": "Compressing the face took longer than drawing it. Write the PNG with stored (uncompressed) deflate blocks: identical pixels, 41% bigger file.",
+    "where": "Chrome, RTX 2080 Super",
+    "what": "store the first face",
+    "before": 213.9, "after": 32.3, "unit": "ms",
+    "ledger": [26],
+    "ledgerNote": "logged as proposed",
+    "code": [
+      { "label": "28ed9f3", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/28ed9f3921c9" }
+    ]
+  },
+  {
+    "date": "7 Oct",
+    "title": "The browser's own SHA-256, and read-ahead",
+    "innovation": "Every byte of the model was hashed twice in hand-written JavaScript. Use crypto.subtle instead, and fetch four 16 MiB chunks ahead so the download and the hashing overlap. Cold fetch-and-verify of 191 MiB went 6.7 s to 5.4 s.",
+    "where": "Chrome, eris",
+    "what": "hash a 16 MiB chunk",
+    "before": 924, "after": 112, "unit": "ms",
+    "ledger": [28, 29],
+    "code": [
+      { "label": "0772c38", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/0772c38ddfbb" }
+    ]
+  },
+  {
+    "date": "8 Oct",
+    "title": "Keep the GPU busy",
+    "innovation": "Each morph frame was 62 ms of GPU work, then 55 ms of CPU readback and packing with the GPU idle. Queue frame N+1 before tidying up frame N. Frames byte-identical.",
+    "where": "Chrome, RTX 2080 Super",
+    "what": "per morph frame",
+    "before": 129.8, "after": 69.7, "unit": "ms",
+    "ledger": [32, 33],
+    "flagship": true,
+    "code": [
+      { "label": "4379a2e", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/4379a2ed0364" },
+      { "label": "experiment", "url": "https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch/candidates/morph-frame-pipeline-v1" }
+    ]
+  },
+  {
+    "date": "8 Oct",
+    "title": "StyleGAN2 written straight in WebGPU shaders",
+    "innovation": "Drop ONNX Runtime on desktop for a hand-written WGSL engine: tiled matrix-multiply convolutions with the style modulation fused into the kernel. The download shrank from 212 MB to 124 MB too.",
+    "where": "Chrome, RTX 2080 Super",
+    "what": "per morph frame",
+    "before": 69.5, "after": 40.1, "unit": "ms",
+    "ledger": [38],
+    "flagship": true,
+    "code": [
+      { "label": "ea8450b", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/ea8450bce298" },
+      { "label": "engine", "url": "https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch/candidates/wgsl-conv-v1" }
+    ]
+  },
+  {
+    "date": "8 Oct",
+    "title": "8-bit colour on the GPU (and the cursed XOR)",
+    "innovation": "Convert to RGBA8 in a shader and read back 4 MB a frame instead of 12. The first try was off by one level on a few values a frame, because the GPU fused a multiply and an add and rounded them the other way. An XOR with a zero the compiler can't prove is zero stops the fusing. Pixels exact.",
+    "where": "Chrome, RTX 2080 Super",
+    "what": "per morph frame",
+    "before": 42.6, "after": 37.1, "unit": "ms",
+    "ledger": [39],
+    "flagship": true,
+    "code": [
+      { "label": "38f62fb", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/38f62fba4c7b" }
+    ]
+  },
+  {
+    "date": "8 Oct",
+    "title": "Verified model shards in browser storage",
+    "innovation": "Store the model as files in the origin private file system and hash each one natively on every read, with no 'already verified' flag to go stale. A corrupt shard gets re-fetched on its own. In Firefox, verifying 160 MiB went 3.7 s to 0.2 s.",
+    "where": "Chrome, eris",
+    "what": "load a stored model",
+    "before": 1430, "after": 640, "unit": "ms",
+    "ledger": [40, 42],
+    "code": [
+      { "label": "caa17d1", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/caa17d16dafc" },
+      { "label": "experiment", "url": "https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch/candidates/opfs-shard-cache-v1" }
+    ]
+  },
+  {
+    "date": "10 Oct",
+    "title": "Raw pixels to the screen and the video encoder",
+    "innovation": "Faces went pixels → PNG → pixels before they reached the canvas or the H.264 encoder. Hand over the raw RGBA instead. The video encoder step went 1,316 ms to 186 ms for a 2 s clip.",
+    "where": "Chrome, CI",
+    "what": "put a face on screen",
+    "before": 65.3, "after": 5.0, "unit": "ms",
+    "ledger": [47, 48],
+    "code": [
+      { "label": "d0d8d7a", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/d0d8d7a63326" },
+      { "label": "experiment", "url": "https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch/candidates/direct-rgba-media-v1" }
+    ]
+  },
+  {
+    "date": "10 Oct",
+    "title": "Reuse the file you already made",
+    "innovation": "When you save a face you've saved before, hand over the bytes already prepared instead of making them again. All six paired runs agreed.",
+    "where": "Chrome, CI",
+    "what": "save the same face again",
+    "before": 100.7, "after": 66.5, "unit": "ms",
+    "ledger": [64, 65],
+    "code": [
+      { "label": "e590de2", "url": "https://github.com/facemorph-me/facemorph.me-classic/commit/e590de282350" }
+    ]
+  },
+  {
+    "date": "30 Oct",
+    "title": "Photo alignment, rebuilt",
+    "innovation": "Rebuild the face-alignment WebAssembly with O3, SIMD and wasm exceptions, parse the landmark model directly and precompute its Gaussian indices. Same landmarks to the pixel. 3.2× in Chrome and Safari's engine, 3.1× on the P30 Pro.",
+    "where": "Firefox, triton",
+    "what": "align a photo, warm",
+    "before": 9658, "after": 2170, "unit": "ms",
+    "ledger": [73, 74],
+    "code": [
+      { "label": "942742e", "url": "https://github.com/facemorph-me/facemorph.me/commit/942742e982d8" },
+      { "label": "round", "url": "https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch/rounds/2026-10-30-fast-align" }
+    ]
+  },
+  {
+    "date": "30 Oct",
+    "title": "CPU first on Mali phone GPUs",
+    "innovation": "On Mali Bifrost GPUs the phone's own CPU beats its GPU for this model, so the app tries the CPU route first there. Checked again for no regression on desktop.",
+    "where": "Huawei P30 Pro",
+    "what": "one warm face",
+    "before": 22000, "after": 17000, "unit": "ms",
+    "ledger": [76, 78],
+    "code": [
+      { "label": "880557f", "url": "https://github.com/facemorph-me/facemorph.me/commit/880557f8539f" },
+      { "label": "2e5ff40", "url": "https://github.com/facemorph-me/facemorph.me/commit/2e5ff40428b1" },
+      { "label": "round", "url": "https://github.com/facemorph-me/facemorph.me/tree/main/autoresearch/rounds/2026-10-30-phone-gpu-class" }
+    ]
+  }
+]

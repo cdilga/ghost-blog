@@ -66,6 +66,8 @@ if (!html) throw new Error(`FaceMorphFigure: no figure "${f}"`);
   const LOG={lt:false,cut:false};
   const SWITCH=Date.parse('2026-11-30T04:11:19Z');
   const melb=(t,o)=>new Date(t).toLocaleString('en-AU',Object.assign({timeZone:'Australia/Melbourne'},o));
+  // midnight ticks for the hourly charts, thinned so the day labels never collide on a narrow screen
+  function dayTicks(sel){return (a,b)=>{const out=[];const step=Math.max(1,Math.ceil(((b-a)/864e5)*54/Math.max(200,widthOf($(sel))-60)));let i=0;for(let t=a;t<=b;t+=36e5)if(Number(melb(t,{hour:'numeric',hour12:false}))===0){if(i++%step===0)out.push({t,label:melb(t,{weekday:'short',day:'numeric'})});}return out;};}
   function yearTicks(a,b){const out=[];for(let y=new Date(a).getFullYear()+1;y<=new Date(b).getFullYear();y++)out.push({t:Date.parse(y+'-01-01T00:00:00+11:00'),label:String(y)});return out;}
   function weekTicks(a,b){const out=[];let d=new Date(a);d.setDate(1);while(d.getTime()<=b){if(d.getTime()>=a)out.push({t:d.getTime(),label:melb(d.getTime(),{month:'short'})});d=new Date(d.getFullYear(),d.getMonth()+1,1);}
    const extra=[];for(let t=a;t<=b;t+=7*864e5)extra.push(t);return out.length>1?out:extra.map(t=>({t,label:melb(t,{day:'numeric',month:'short'})}));}
@@ -108,11 +110,11 @@ if (!html) throw new Error(`FaceMorphFigure: no figure "${f}"`);
 
   /* cutover */
   const cut=DATA.cutoverV2;
-  (()=>{const after=cut.filter(r=>r[0]>=Math.floor(SWITCH/36e5)*36e5),same=cut.filter(r=>r[0]<SWITCH);
+  (()=>{const OFF=Date.parse('2026-12-04T13:00:00Z'),after=cut.filter(r=>r[0]>=Math.floor(SWITCH/36e5)*36e5),week=after.filter(r=>r[0]<OFF),same=cut.filter(r=>r[0]<SWITCH);
    const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:0;
-   $('#stats-cutover').innerHTML=`<div class="stat"><b>${fmt(Math.round(avg(same.map(r=>r[1]))))}</b><span>API faces an hour, in the days before the switch</span></div><div class="stat"><b>${fmt(Math.round(avg(after.map(r=>r[1]))))}</b><span>API faces an hour since the switch</span></div><div class="stat"><b>${fmt(after.reduce((s,r)=>s+r[2],0))}</b><span>visits to the new facemorph.me so far</span></div><div class="stat"><b>${fmt(after.reduce((s,r)=>s+r[3],0))}</b><span>faces finished on visitors' devices so far</span></div>`;})();
+   $('#stats-cutover').innerHTML=`<div class="stat"><b>${fmt(Math.round(avg(same.map(r=>r[1]))))}</b><span>API faces an hour, in the days before the switch</span></div><div class="stat"><b>${fmt(Math.round(avg(week.map(r=>r[1]))))}</b><span>API faces an hour in the week it kept answering</span></div><div class="stat"><b>${fmt(after.reduce((s,r)=>s+r[2],0))}</b><span>visits to the new facemorph.me so far</span></div><div class="stat"><b>${fmt(after.reduce((s,r)=>s+r[3],0))}</b><span>faces finished on visitors' devices so far</span></div>`;})();
   function drawCut(){timeChart($('#cutover'),{rows:cut,H:260,log:LOG.cut,series:[{i:1,c:'--s1'},{i:2,c:'--s3'},{i:3,c:'--s2'}],mark:SWITCH,markLabel:'switch, 3:11 pm',
-   ticks:(a,b)=>{const out=[];for(let t=a;t<=b;t+=36e5)if(Number(melb(t,{hour:'numeric',hour12:false}))===0)out.push({t,label:melb(t,{weekday:'short',day:'numeric'})});return out;},
+   ticks:dayTicks('#cutover'),
    tipfmt:r=>`<b>${melb(r[0],{weekday:'short',day:'numeric',month:'short',hour:'numeric'})}</b><br><span style="color:var(--s1)">■</span> API faces: ${fmt(r[1])}<br><span style="color:var(--s3)">■</span> facemorph.me visits: ${fmt(r[2])}<br><span style="color:var(--s2)">■</span> faces on devices: ${fmt(r[3])}${r[5]==null?'':`<br><span style="color:var(--s4)">■</span> GA people on facemorph.me: ${fmt(r[5])} (usual ${fmt(r[6])})`}`});}
   drawCut();
 
@@ -240,7 +242,7 @@ if (!html) throw new Error(`FaceMorphFigure: no figure "${f}"`);
     tipfmt:r=>`<b>Week of ${melb(r[0],{day:'numeric',month:'short',year:'numeric'})}</b><br><span style="color:var(--s4)">■</span> People: ${fmt(r[1])}<br><span style="color:var(--s3)">■</span> Sessions: ${fmt(r[2])}<br>Page views: ${fmt(r[3])}<br>API faces: ${fmt(r[4])}`});}
   function drawGaHour(){const rows=DATA.cutoverV2.filter(r=>r[5]!=null);
    timeChart($('#gahour'),{rows,H:240,series:[{i:6,c:'--ref',dash:true},{i:5,c:'--s4'}],mark:SWITCH,markLabel:'switch, 3:11 pm',
-    ticks:(a,b)=>{const out=[];for(let t=a;t<=b;t+=36e5)if(Number(melb(t,{hour:'numeric',hour12:false}))===0)out.push({t,label:melb(t,{weekday:'short',day:'numeric'})});return out;},
+    ticks:dayTicks('#gahour'),
     tipfmt:r=>`<b>${melb(r[0],{weekday:'short',day:'numeric',month:'short',hour:'numeric'})}</b><br><span style="color:var(--s4)">■</span> People on facemorph.me: ${fmt(r[5])}<br>Usual for this hour: ${fmt(r[6])}<br>${r[0]>=SWITCH?'New app':'Old site'}`});}
   function drawFunnel(){const svg=$('#funnel');svg.innerHTML='';const W=Math.min(680,widthOf(svg)),narrow=W<520,L=narrow?120:170,R=44,T=6,rowH=24,gap=18;
    const F=DATA.gaFunnel,pct=(a,b)=>b?a/b*100:0;const groups=F.map(f=>({name:f.dev==='desktop'?'Desktop':'Phone',rows:[
